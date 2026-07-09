@@ -1,0 +1,60 @@
+complexity:
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 25
+    ignoreAnnotated:
+      - 'Composable'
+  LongMethod:
+    active: true
+    threshold: 80
+    ignoreAnnotated:
+      - 'Composable'
+  LongParameterList:
+    active: true
+    functionThreshold: 8
+    constructorThreshold: 8
+    ignoreAnnotated:
+      - 'Composable'
+  TooManyFunctions:
+    active: true
+    thresholdInClasses: 15
+    thresholdInObjects: 15
+    thresholdInInterfaces: 15
+    thresholdInEnums: 15
+  NestedBlockDepth:
+    active: true
+    threshold: 5
+
+naming:
+  FunctionNaming:
+    active: true
+    functionPattern: '[a-z][a-zA-Z0-9]*'
+    ignoreAnnotated:
+      - 'Composable'
+
+style:
+  MagicNumber:
+    active: true
+    excludes:
+      - '**/theme/Color.kt'
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/data/TodoRepository.kt'
+    ignoreNumbers:
+      - '-1'
+      - '0'
+      - '1'
+      - '2'
+    ignoreAnnotated:
+      - 'Composable'
+    ignoreNamedArgument: true
+    ignoreEnums: true
+    ignoreRanges: true
+    ignoreExtensionFunctions: true
+  MaxLineLength:
+    active: true
+    maxLineLength: 150
+  WildcardImport:
+    active: false
+  NewLineAtEndOfFile:
+    active: true

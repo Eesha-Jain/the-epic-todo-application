@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "todoapp"
+rootProject.name = "PrioriSees"
 include(":app")

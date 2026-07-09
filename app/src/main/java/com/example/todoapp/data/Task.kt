@@ -8,15 +8,11 @@ enum class Priority {
     LOW, MEDIUM, HIGH
 }
 
-enum class Category {
-    WORK, PERSONAL, SHOPPING, HEALTH, OTHER
-}
-
 data class Task(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val priority: Priority = Priority.MEDIUM,
-    val category: Category = Category.OTHER,
+    val categoryId: String? = null,
     val startDate: LocalDate,
     val endDate: LocalDate,
     val notes: String = "",
@@ -31,6 +27,22 @@ data class SubTask(
     val isCompleted: Boolean = false
 )
 
-enum class SortOrder {
-    DATE, PRIORITY, CATEGORY, TITLE
+enum class SortOrder(val displayName: String) {
+    START_DATE("Start Date"),
+    END_DATE("End Date"),
+    PRIORITY("Priority"),
+    CATEGORY("Category"),
+    TITLE("Title");
+
+    override fun toString() = displayName
 }
+
+/**
+ * Pairs a [SortOrder] with a sort direction.
+ * [ascending] = true  → A→Z / low→high / early→late
+ * [ascending] = false → Z→A / high→low / late→early
+ */
+data class SortCriterion(
+    val order: SortOrder,
+    val ascending: Boolean = true
+)
