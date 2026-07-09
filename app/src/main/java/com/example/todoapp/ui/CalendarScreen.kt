@@ -1,144 +1,130 @@
 package com.example.todoapp.ui
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.example.todoapp.ui.theme.CompletedGreen
-import com.example.todoapp.ui.theme.OnColoredSurface
-import com.example.todoapp.ui.theme.SectionLabel
-import com.example.todoapp.ui.theme.SubtleGray
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.todoapp.data.Category
+import com.example.todoapp.data.SubTask
 import com.example.todoapp.data.Task
+import com.example.todoapp.ui.theme.*
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.todoapp.data.Priority
-import com.example.todoapp.ui.theme.TodoappTheme
-import java.util.ArrayList
 
+// ── Sealed display-row types ──────────────────────────────────────────────────
+
+private sealed class GanttRow {
+    data class Parent(val task: Task, val hasSubsWithDates: Boolean) : GanttRow()
+    data class Child(val subTask: SubTask, val parentTask: Task, val barColor: Color) : GanttRow()
+}
+
+// ── CalendarScreen ────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(
     tasks: List<Task>,
     categories: Map<String, Category>,
-    defaultDaysCount: Int,
-    onTaskClick: (Task) -> Unit,
-    onToggleCompletion: (Task) -> Unit
+    daysCount: Int,
+    onDaysCountChange: (Int) -> Unit,
+    onTaskClick: (Task) -> Unit
 ) {
-    val today = remember { LocalDate.now() }
-    
-    // Zoom state
-    var zoomDate by remember { mutableStateOf<LocalDate?>(null) }
-    
-    val effectiveDaysCount = if (zoomDate != null) 3 else defaultDaysCount
-    val effectiveStartDate = zoomDate?.minusDays(1) ?: today
-
-    val days = remember(effectiveStartDate, effectiveDaysCount) { 
-        val list = ArrayList<LocalDate>()
-        for (i in 0 until effectiveDaysCount) {
-            list.add(effectiveStartDate.plusDays(i.toLong()))
-        }
-        list
+    val today   = remember { LocalDate.now() }
+    val locale     = LocalConfiguration.current.locales[0]
+    var startDate by remember { mutableStateOf(today) }
+    val days      = remember(startDate, daysCount) {
+        (0 until daysCount).map { startDate.plusDays(it.toLong()) }
     }
-
-    // Keep only tasks that overlap the visible window; preserve the ViewModel's sort/filter order.
-    val visibleTasks = remember(tasks, effectiveStartDate, effectiveDaysCount) {
-        val windowEnd = effectiveStartDate.plusDays(effectiveDaysCount.toLong() - 1)
-        tasks.filter { task ->
-            !task.startDate.isAfter(windowEnd) && !task.endDate.isBefore(effectiveStartDate)
-        }
-    }
+    var expandedTaskIds by remember { mutableStateOf(emptySet<String>()) }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // ── Controls ──────────────────────────────────────────────────────────
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier          = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (zoomDate != null) {
-                IconButton(onClick = { zoomDate = null }, modifier = Modifier.padding(end = 8.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Reset Zoom")
-                }
+            IconButton(onClick = { startDate = startDate.minusDays(daysCount.toLong()) }) {
+                Text("‹", style = MaterialTheme.typography.titleLarge)
             }
             Text(
-                text = if (zoomDate != null) "Daily Focus" else "$defaultDaysCount-Day Timeline",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                "${startDate.month.getDisplayName(TextStyle.SHORT, locale)} ${startDate.year}",
+                style      = MaterialTheme.typography.titleSmall,
+                modifier   = Modifier.weight(1f),
+                fontWeight = FontWeight.Bold
             )
+            IconButton(onClick = { startDate = startDate.plusDays(daysCount.toLong()) }) {
+                Text("›", style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.width(8.dp))
+            listOf(5, 7, 14).forEach { n ->
+                FilterChip(
+                    selected = daysCount == n,
+                    onClick  = { onDaysCountChange(n) },
+                    label    = { Text("${n}d") },
+                    modifier = Modifier.padding(start = 4.dp).height(32.dp)
+                )
+            }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-        ) {
-            // Left rail spacer
-            Spacer(modifier = Modifier.width(40.dp))
-            
+        // ── Day headers ───────────────────────────────────────────────────────
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Spacer(Modifier.width(40.dp))
             days.forEach { day ->
                 val isToday = day == today
-                val isZoomed = day == zoomDate
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 2.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            when {
-                                isZoomed -> MaterialTheme.colorScheme.primaryContainer
-                                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                                else -> Color.Transparent
-                            }
-                        )
-                        .clickable {
-                            zoomDate = if (zoomDate == day) null else day
+                        .run {
+                            if (isToday) background(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
+                                RoundedCornerShape(8.dp)
+                            ) else this
                         }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = day.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
+                        day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isToday || isZoomed) MaterialTheme.colorScheme.primary else SectionLabel
+                        color = if (isToday) MaterialTheme.colorScheme.primary else SectionLabel
                     )
                     Text(
-                        text = day.dayOfMonth.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (isToday || isZoomed) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isToday || isZoomed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        day.dayOfMonth.toString(),
+                        style      = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                        color      = if (isToday) MaterialTheme.colorScheme.primary
+                                     else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         }
 
-        HorizontalDivider(modifier = Modifier.padding(top = 4.dp), thickness = 0.5.dp, color = SubtleGray.copy(alpha = 0.5f))
+        HorizontalDivider(thickness = 0.5.dp, color = SubtleGray.copy(alpha = 0.5f))
 
         Box(
             modifier = Modifier
@@ -147,167 +133,227 @@ fun CalendarScreen(
                 .padding(bottom = 80.dp)
         ) {
             GanttChart(
-                tasks = visibleTasks,
-                categories = categories,
-                startDate = effectiveStartDate,
-                daysCount = effectiveDaysCount,
-                onTaskClick = onTaskClick,
-                onToggleCompletion = onToggleCompletion
+                tasks           = tasks,
+                categories      = categories,
+                startDate       = startDate,
+                daysCount       = daysCount,
+                expandedTaskIds = expandedTaskIds,
+                onToggleExpand  = { id ->
+                    expandedTaskIds = if (id in expandedTaskIds) expandedTaskIds - id
+                                     else expandedTaskIds + id
+                },
+                onTaskClick     = onTaskClick
             )
         }
     }
 }
 
+// ── GanttChart ────────────────────────────────────────────────────────────────
+
 @Composable
-fun GanttChart(
+private fun GanttChart(
     tasks: List<Task>,
     categories: Map<String, Category>,
     startDate: LocalDate,
     daysCount: Int,
-    onTaskClick: (Task) -> Unit,
-    onToggleCompletion: (Task) -> Unit
+    expandedTaskIds: Set<String>,
+    onToggleExpand: (String) -> Unit,
+    onTaskClick: (Task) -> Unit
 ) {
-    val rowHeight = 64.dp
-    val chartHeight = rowHeight * tasks.size.coerceAtLeast(12)
-    
-    val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-    val textColor = MaterialTheme.colorScheme.onSurface
-    val textLayoutHeight = remember(textMeasurer, labelStyle) {
-        textMeasurer.measure("A", labelStyle).size.height.toFloat()
+    val parentRowHeightDp = 64.dp
+    val childRowHeightDp  = 48.dp
+    val textMeasurer      = rememberTextMeasurer()
+    val labelStyle        = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    val labelSmall        = MaterialTheme.typography.labelSmall
+    val onSurface         = MaterialTheme.colorScheme.onSurface
+    val primaryColor      = MaterialTheme.colorScheme.primary
+    val connectorColor    = onSurface.copy(alpha = 0.18f)
+
+    val displayRows: List<GanttRow> = remember(tasks, expandedTaskIds, categories) {
+        buildList {
+            tasks.forEach { task ->
+                val subsWithDates = task.subTasks.filter { it.startDate != null }
+                    .sortedBy { it.sortIndex }
+                add(GanttRow.Parent(task, subsWithDates.isNotEmpty()))
+                if (task.id in expandedTaskIds) {
+                    val barColor = categories[task.categoryId]?.let { Color(it.color) } ?: SectionLabel
+                    subsWithDates.forEach { sub -> add(GanttRow.Child(sub, task, barColor)) }
+                }
+            }
+        }
     }
 
-    val animationProgress = remember { Animatable(0f) }
+    val totalHeightDp = remember(displayRows) {
+        displayRows.fold(0.dp) { acc, row ->
+            acc + if (row is GanttRow.Parent) parentRowHeightDp else childRowHeightDp
+        }.coerceAtLeast(parentRowHeightDp * 8)
+    }
+
+    val animProgress = remember { Animatable(0f) }
     LaunchedEffect(tasks, startDate, daysCount) {
-        animationProgress.snapTo(0f)
-        animationProgress.animateTo(1f, animationSpec = tween(700, easing = FastOutSlowInEasing))
+        animProgress.snapTo(0f)
+        animProgress.animateTo(1f, animationSpec = tween(700, easing = FastOutSlowInEasing))
     }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(chartHeight)
-            .pointerInput(tasks, startDate, daysCount) {
+            .height(totalHeightDp)
+            .pointerInput(displayRows, startDate, daysCount) {
                 detectTapGestures { offset ->
-                    val rowIndex = (offset.y / rowHeight.toPx()).toInt()
-                    if (rowIndex >= 0 && rowIndex < tasks.size) {
-                        val task = tasks[rowIndex]
-                        // Left rail hit test
-                        if (offset.x < 40.dp.toPx()) {
-                            onToggleCompletion(task)
-                        } else {
-                            onTaskClick(task)
+                    val railPx   = 40.dp.toPx()
+                    val parentPx = parentRowHeightDp.toPx()
+                    val childPx  = childRowHeightDp.toPx()
+                    var y = 0f
+                    for (row in displayRows) {
+                        val rowH = if (row is GanttRow.Parent) parentPx else childPx
+                        if (offset.y in y..(y + rowH)) {
+                            when (row) {
+                                is GanttRow.Parent ->
+                                    if (offset.x < railPx && row.hasSubsWithDates)
+                                        onToggleExpand(row.task.id)
+                                    else onTaskClick(row.task)
+                                is GanttRow.Child  -> onTaskClick(row.parentTask)
+                            }
+                            break
                         }
+                        y += rowH
                     }
                 }
             }
     ) {
-        val railWidth = 40.dp.toPx()
-        val contentWidth = size.width - railWidth
-        val widthPerDay = contentWidth / daysCount
-        val rowHeightPx = rowHeight.toPx()
+        val railW    = 40.dp.toPx()
+        val colW     = (size.width - railW) / daysCount
+        val parentPx = parentRowHeightDp.toPx()
+        val childPx  = childRowHeightDp.toPx()
+        val padH     = 12.dp.toPx()
 
-        // Draw vertical grid lines
+        // Grid lines
         for (i in 0..daysCount) {
-            val x = railWidth + i * widthPerDay
-            drawLine(
-                color = SubtleGray.copy(alpha = 0.2f),
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = 1.dp.toPx()
-            )
+            drawLine(SubtleGray.copy(alpha = 0.18f),
+                Offset(railW + i * colW, 0f), Offset(railW + i * colW, size.height), 1.dp.toPx())
         }
 
-        for ((index, element) in tasks.withIndex()) {
-            val task = element
-            val category = categories[task.categoryId]
-            val y = index * rowHeightPx + (rowHeightPx * 0.25f)
-            val barHeight = rowHeightPx * 0.5f
-            
-            // Date logic
-            val daysFromStart = ChronoUnit.DAYS.between(startDate, task.startDate).toInt()
-            val totalDuration = ChronoUnit.DAYS.between(task.startDate, task.endDate).toInt() + 1
-            
-            val visibleStart = 0.coerceAtLeast(daysFromStart)
-            val visibleEnd = daysCount.coerceAtMost(daysFromStart + totalDuration)
-            
-            // Check if task is at least partially visible
-            if (daysFromStart + totalDuration > 0 && daysFromStart < daysCount) {
-                val startX = railWidth + (visibleStart * widthPerDay)
-                val endX = railWidth + (visibleEnd * widthPerDay)
-                val barWidth = (endX - startX) * animationProgress.value
+        var currentY = 0f
 
-                val baseColor = category?.let { Color(it.color) } ?: SectionLabel
-                val barColor = baseColor.copy(alpha = if (task.isCompleted) 0.15f else 0.8f)
+        displayRows.forEach { row ->
+            when (row) {
+                is GanttRow.Parent -> {
+                    val task  = row.task
+                    val rowH  = parentPx
+                    val barH  = rowH * 0.50f
+                    val barY  = currentY + rowH * 0.25f
+                    val color = categories[task.categoryId]?.let { Color(it.color) } ?: SectionLabel
+                    val alpha = if (task.isCompleted) 0.18f else 0.80f
 
-                // UI Improvement: Ensure minimum width for visibility
-                val minWidth = 32.dp.toPx()
-                val actualBarWidth = (barWidth - 8.dp.toPx()).coerceAtLeast(minWidth)
+                    val dFrom = ChronoUnit.DAYS.between(startDate, task.startDate).toInt()
+                    val dur   = ChronoUnit.DAYS.between(task.startDate, task.endDate).toInt() + 1
+                    val vS    = 0.coerceAtLeast(dFrom)
+                    val vE    = daysCount.coerceAtMost(dFrom + dur)
 
-                // Draw task bar
-                drawRoundRect(
-                    color = barColor,
-                    topLeft = Offset(startX + 4.dp.toPx(), y),
-                    size = Size(actualBarWidth, barHeight),
-                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-                )
-
-                // Draw Overflow Arrows
-                if (daysFromStart < 0) {
-                    val path = Path().apply {
-                        moveTo(startX + 10.dp.toPx(), y + barHeight * 0.3f)
-                        lineTo(startX + 4.dp.toPx(), y + barHeight * 0.5f)
-                        lineTo(startX + 10.dp.toPx(), y + barHeight * 0.7f)
+                    if (dFrom + dur > 0 && dFrom < daysCount) {
+                        val sx = railW + vS * colW
+                        val bw = ((railW + vE * colW - sx) * animProgress.value - 8.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                        drawRoundRect(
+                            color = color.copy(alpha = alpha),
+                            topLeft = Offset(sx + 4.dp.toPx(), barY),
+                            size    = Size(bw, barH),
+                            cornerRadius = CornerRadius(12.dp.toPx())
+                        )
+                        val titleH = textMeasurer.measure("A", labelStyle).size.height.toFloat()
+                        val avail  = bw - padH * 2
+                        if (avail > 40f) {
+                            drawText(
+                                textMeasurer = textMeasurer,
+                                text         = task.icon?.let { "$it  ${task.title}" } ?: task.title,
+                                style        = labelStyle.copy(color = onSurface.copy(alpha = if (task.isCompleted) 0.24f else 0.78f)),
+                                topLeft      = Offset(sx + padH, barY + (barH - titleH) / 2f),
+                                size         = Size(avail, barH),
+                                overflow     = TextOverflow.Ellipsis,
+                                maxLines     = 1
+                            )
+                        }
                     }
-                    drawPath(path, color = OnColoredSurface.copy(alpha = 0.6f))
-                }
-                
-                if (daysFromStart + totalDuration > daysCount) {
-                    val path = Path().apply {
-                        moveTo(endX - 10.dp.toPx(), y + barHeight * 0.3f)
-                        lineTo(endX - 4.dp.toPx(), y + barHeight * 0.5f)
-                        lineTo(endX - 10.dp.toPx(), y + barHeight * 0.7f)
+
+                    // Rail indicator
+                    val cx = 20.dp.toPx(); val cy = currentY + rowH / 2f
+                    if (row.hasSubsWithDates) {
+                        val isExp = task.id in expandedTaskIds
+                        val sz    = 5.dp.toPx()
+                        if (isExp) {
+                            drawLine(primaryColor.copy(alpha = 0.8f), Offset(cx - sz, cy - sz * 0.4f), Offset(cx, cy + sz * 0.6f), 2.dp.toPx())
+                            drawLine(primaryColor.copy(alpha = 0.8f), Offset(cx + sz, cy - sz * 0.4f), Offset(cx, cy + sz * 0.6f), 2.dp.toPx())
+                        } else {
+                            drawLine(primaryColor.copy(alpha = 0.8f), Offset(cx - sz * 0.4f, cy - sz), Offset(cx + sz * 0.6f, cy), 2.dp.toPx())
+                            drawLine(primaryColor.copy(alpha = 0.8f), Offset(cx - sz * 0.4f, cy + sz), Offset(cx + sz * 0.6f, cy), 2.dp.toPx())
+                        }
+                    } else {
+                        drawCircle(
+                            color  = if (task.isCompleted) CompletedGreen else SubtleGray,
+                            radius = 8.dp.toPx(), center = Offset(cx, cy),
+                            style  = if (task.isCompleted) Fill else Stroke(2.dp.toPx())
+                        )
                     }
-                    drawPath(path, color = OnColoredSurface.copy(alpha = 0.6f))
+                    currentY += rowH
                 }
 
-                // Title text
-                val textPadding = 12.dp.toPx()
-                val availableTextWidth = actualBarWidth - (textPadding * 2)
+                is GanttRow.Child -> {
+                    val sub    = row.subTask
+                    val rowH   = childPx
+                    val barH   = rowH * 0.45f
+                    val barY   = currentY + rowH * 0.275f
+                    val indent = 8.dp.toPx()
+                    val cx     = 20.dp.toPx()
+                    val cy     = currentY + rowH / 2f
 
-                if (availableTextWidth > 40f) {
-                    drawText(
-                        textMeasurer = textMeasurer,
-                        text = task.title,
-                        style = labelStyle.copy(
-                            color = textColor.copy(alpha = if (task.isCompleted) 0.24f else 0.78f)
-                        ),
-                        topLeft = Offset(
-                            x = startX + textPadding,
-                            y = y + (barHeight - textLayoutHeight) / 2f
-                        ),
-                        size = Size(availableTextWidth, barHeight),
-                        overflow = TextOverflow.Ellipsis,
-                        maxLines = 1
-                    )
-                } else {
-                    // Dot indicator for bars too narrow for any text
+                    // Find parent centre Y by re-scanning
+                    var parentCY = 0f; var scanY = 0f
+                    for (r in displayRows) {
+                        val rh = if (r is GanttRow.Parent) parentPx else childPx
+                        if (r is GanttRow.Parent && r.task.id == row.parentTask.id) {
+                            parentCY = scanY + rh / 2f; break
+                        }
+                        scanY += rh
+                    }
+                    drawLine(connectorColor, Offset(cx, parentCY), Offset(cx, cy), 1.5.dp.toPx())
+
+                    val dFrom = ChronoUnit.DAYS.between(startDate, sub.startDate!!).toInt()
+                    val dur   = ChronoUnit.DAYS.between(sub.startDate, sub.endDate ?: sub.startDate).toInt() + 1
+                    val vS    = 0.coerceAtLeast(dFrom)
+                    val vE    = daysCount.coerceAtMost(dFrom + dur)
+
+                    if (dFrom + dur > 0 && dFrom < daysCount) {
+                        val sx = railW + vS * colW + indent
+                        drawLine(connectorColor, Offset(cx, cy), Offset(sx + 4.dp.toPx(), cy), 1.5.dp.toPx())
+                        val bw = ((railW + vE * colW - sx) * animProgress.value - 4.dp.toPx()).coerceAtLeast(20.dp.toPx())
+                        drawRoundRect(
+                            color = row.barColor.copy(alpha = if (sub.isCompleted) 0.18f else 0.55f),
+                            topLeft = Offset(sx + 4.dp.toPx(), barY),
+                            size    = Size(bw, barH),
+                            cornerRadius = CornerRadius(8.dp.toPx())
+                        )
+                        val textH = textMeasurer.measure("A", labelSmall).size.height.toFloat()
+                        val avail = bw - 8.dp.toPx() * 2
+                        if (avail > 28f) {
+                            drawText(
+                                textMeasurer = textMeasurer,
+                                text         = sub.title,
+                                style        = labelSmall.copy(color = onSurface.copy(alpha = if (sub.isCompleted) 0.24f else 0.70f)),
+                                topLeft      = Offset(sx + 8.dp.toPx() + 4.dp.toPx(), barY + (barH - textH) / 2f),
+                                size         = Size(avail, barH),
+                                overflow     = TextOverflow.Ellipsis,
+                                maxLines     = 1
+                            )
+                        }
+                    }
                     drawCircle(
-                        color = textColor.copy(alpha = 0.3f),
-                        radius = 3.dp.toPx(),
-                        center = Offset(startX + actualBarWidth / 2 + 4.dp.toPx(), y + barHeight / 2)
+                        color  = if (sub.isCompleted) CompletedGreen else SubtleGray.copy(alpha = 0.6f),
+                        radius = 5.dp.toPx(), center = Offset(cx, cy),
+                        style  = if (sub.isCompleted) Fill else Stroke(1.5.dp.toPx())
                     )
+                    currentY += rowH
                 }
             }
-            
-            // Completion indicator in the left rail
-            val indicatorColor = if (task.isCompleted) CompletedGreen else SubtleGray
-            drawCircle(
-                color = indicatorColor,
-                radius = 8.dp.toPx(),
-                center = Offset(20.dp.toPx(), y + barHeight / 2),
-                style = if (task.isCompleted) Fill else Stroke(2.dp.toPx())
-            )
         }
     }
 }

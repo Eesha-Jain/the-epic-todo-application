@@ -11,6 +11,7 @@ enum class Priority {
 data class Task(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
+    val icon: String? = null,                       // Optional emoji, e.g. "💻"
     val priority: Priority = Priority.MEDIUM,
     val categoryId: String? = null,
     val startDate: LocalDate,
@@ -24,6 +25,10 @@ data class SubTask(
     val id: String = UUID.randomUUID().toString(),
     val taskId: String,
     val title: String,
+    val description: String = "",                   // Text excerpt from notes, or free-typed
+    val startDate: LocalDate? = null,
+    val endDate: LocalDate? = null,
+    val sortIndex: Int = 0,                         // Controls display order
     val isCompleted: Boolean = false
 )
 
