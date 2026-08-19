@@ -11,53 +11,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = PrimaryBlue,
-    secondary = PurpleGrey80,
-    tertiary = Pink80,
-    background = DarkBackground,
-    surface = DarkSurface,
-    onPrimary = Color.Black,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = DarkOnSurface,
-    onSurface = DarkOnSurface
+private val FallbackLight = lightColorScheme(
+    primary   = Color(0xFF26A69A),
+    secondary = Color(0xFF5C6BC0),
 )
-
-private val LightColorScheme = lightColorScheme(
-    primary = PrimaryBlue,
-    secondary = PurpleGrey40,
-    tertiary = Pink40,
-    background = LightBackground,
-    surface = LightSurface,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = LightOnSurface,
-    onSurface = LightOnSurface
+private val FallbackDark = darkColorScheme(
+    primary   = Color(0xFF26A69A),
+    secondary = Color(0xFF5C6BC0),
 )
 
 @Composable
-fun TodoappTheme(
+fun AppTheme(
+    useDynamicColor: Boolean = true,
+    primaryColorIndex: Int = -1,
+    secondaryColorIndex: Int = -1,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
+    val context = LocalContext.current
 
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val base = when {
+        useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> FallbackDark
+        else      -> FallbackLight
+    }
+
+    val resolved = base.let { scheme ->
+        val primary = ColorPalette.getOrNull(primaryColorIndex)
+            ?.takeIf { it != Color.Unspecified } ?: scheme.primary
+        val secondary = ColorPalette.getOrNull(secondaryColorIndex)
+            ?.takeIf { it != Color.Unspecified } ?: scheme.secondary
+        scheme.copy(primary = primary, secondary = secondary)
     }
 
     MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+        colorScheme = resolved,
+        shapes      = AppShapes,
+        content     = content
     )
 }
-
